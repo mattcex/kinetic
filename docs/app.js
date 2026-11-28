@@ -206,6 +206,7 @@
   var exCtx = null;
   var profileCtx = null;
   var recLogCtx = null;
+  var dayCtx = null;
   var app = document.getElementById('app');
 
   /** Native helpers provided by the Android app (MainActivity.Bridge); absent in browsers. */
@@ -307,7 +308,7 @@
   // Formatting
   // ---------------------------------------------------------------------------
 
-  var nfInt, nfW, nf2, dfDayMonth, dfLong, dfMonth, dfWeekday;
+  var nfInt, nfW, nf2, dfDayMonth, dfLong, dfFull, dfMonth, dfWeekday;
 
   function buildFormatters() {
     var loc = lang === 'pl' ? 'pl-PL' : 'en-GB';
@@ -316,6 +317,7 @@
     nf2 = new Intl.NumberFormat(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     dfDayMonth = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' });
     dfLong = new Intl.DateTimeFormat(loc, { weekday: 'long', day: 'numeric', month: 'long' });
+    dfFull = new Intl.DateTimeFormat(loc, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     dfMonth = new Intl.DateTimeFormat(loc, { month: 'short' });
     dfWeekday = new Intl.DateTimeFormat(loc, { weekday: 'narrow' });
   }
@@ -2103,6 +2105,7 @@
     exCtx = null;
     profileCtx = null;
     recLogCtx = null;
+    dayCtx = null;
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     if (immediate) { root.innerHTML = ''; return; }
     setTimeout(function () { if (!root.classList.contains('open')) root.innerHTML = ''; }, 450);
@@ -2206,12 +2209,14 @@
     }).join('') + '<button class="gchip add" data-action="new-rtype">' + icon('plus', 14, 2.6) + '<span>' + tr('newShort') + '</span></button>';
   }
 
-  function openRecoveryLog() {
+  /** Opens the recovery form; with a day, the date is preset and saving returns to that day's view. */
+  function openRecoveryLog(day) {
     var last = null;
     state.recovery.forEach(function (r) { if (!last || r.date > last.date) last = r; });
     var type = last ? last.type : RECOVERY_TYPES[0].id;
-    recLogCtx = { type: type };
+    recLogCtx = { type: type, day: day === undefined ? null : day };
     var today = isoDay(Date.now());
+    var preset = day === undefined ? today : isoDay(day);
     openSheet('<div class="sheet-head"><div class="eyebrow accent">' + tr('recovery') + '</div><h2>' + tr('recSheetTitle') + '</h2></div>' +
       '<div class="rtypes" id="rtype-chips">' + recTypeChips(type) + '</div>' +
       '<div id="new-rtype" class="inline-add" hidden><input id="rtype-name" class="text-input sm" type="text" placeholder="' + tr('recTypePlaceholder') +
@@ -2224,7 +2229,7 @@
       '<div class="chips4">' + [5, 10, 15, 20, 30, 45, 60, 90].map(function (m) {
         return '<button class="qchip" data-action="m-set" data-value="' + m + '">' + m + '</button>';
       }).join('') + '</div>' +
-      '<div class="card row-card"><span class="lbl">' + tr('date') + '</span><input id="r-date" class="date-input" type="date" value="' + today + '" max="' + today + '"></div>' +
+      '<div class="card row-card"><span class="lbl">' + tr('date') + '</span><input id="r-date" class="date-input" type="date" value="' + preset + '" max="' + today + '"></div>' +
       '<button class="btn-primary sheet-cta" data-action="save-recovery">' + icon('check', 17, 2.8) + tr('save') + '</button>');
   }
 
@@ -2264,12 +2269,125 @@
     if (!recLogCtx) return;
     var m = parseNum($('#min-input').value);
     if (!(m >= 1 && m <= RECOVERY_MAX)) { toast(tr('minutesInvalid', RECOVERY_MAX)); return; }
-    var type = recLogCtx.type;
-    state.recovery.push({ id: uid(), date: pickedDate($('#r-date').value), type: type, minutes: Math.round(m) });
+    var type = recLogCtx.type, fromDay = recLogCtx.day !== null;
+    var when = pickedDate($('#r-date').value);
+    state.recovery.push({ id: uid(), date: when, type: type, minutes: Math.round(m) });
     commit();
-    closeSheet();
+    closeSheet(fromDay);
     refresh();
+    if (fromDay) openDay(when);
     toast(tr('recSaved', recoveryType(type).label, fmtDur(m)));
+  }
+
+  // ----- Day view -----
+
+  /** Every calendar day with a logged set or recovery session, oldest first. */
+  function activeDays() {
+    var seen = {};
+    state.entries.forEach(function (e) { seen[startOfDay(e.date)] = true; });
+    state.recovery.forEach(function (r) { seen[startOfDay(r.date)] = true; });
+    return Object.keys(seen).map(Number).sort(function (a, b) { return a - b; });
+  }
+
+  function dayNeighbours(t) {
+    var prev = null, next = null;
+    activeDays().forEach(function (d) {
+      if (d < t) prev = d;
+      else if (d > t && next === null) next = d;
+    });
+    return { prev: prev, next: next };
+  }
+
+  function capFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  function dayNavBtn(t, label, flip) {
+    return '<button class="round sm' + (flip ? ' flip' : '') + '" data-action="day-go"' + (t === null ? ' disabled' : ' data-t="' + t + '"') +
+      ' aria-label="' + label + '" title="' + label + '">' + icon('chevron', 18, 2.6) + '</button>';
+  }
+
+  function dayHtml(t) {
+    var end = addDays(t, 1);
+    var inDay = function (x) { return x.date >= t && x.date < end; };
+    var byTime = function (a, b) { return a.date - b.date; };
+    var entries = state.entries.filter(inDay).filter(function (e) { return findExercise(e.exerciseId); }).sort(byTime);
+    var recs = state.recovery.filter(inDay).sort(byTime);
+    var nb = dayNeighbours(t);
+    var today = isoDay(Date.now());
+
+    var h = '<div class="sheet-head"><div class="eyebrow accent">' + tr('dayTitle') + '</div><h2>' + esc(capFirst(dfFull.format(new Date(t)))) + '</h2></div>' +
+      '<div class="day-nav">' + dayNavBtn(nb.prev, tr('prevDay'), true) +
+      '<input id="day-date" class="date-input" type="date" value="' + isoDay(t) + '" max="' + today + '" aria-label="' + tr('pickDate') + '">' +
+      dayNavBtn(nb.next, tr('nextDay'), false) + '</div>';
+
+    // Group the sets by exercise, in the order the exercises were first logged that day.
+    var order = [], groups = {}, sets = 0, volume = 0;
+    entries.forEach(function (e) {
+      if (!groups[e.exerciseId]) { groups[e.exerciseId] = []; order.push(e.exerciseId); }
+      groups[e.exerciseId].push(e);
+      sets += e.sets;
+      volume += volumeOf(e);
+    });
+    var recMin = minutesOf(recs);
+
+    var sum = [];
+    if (order.length) {
+      sum.push(tn(order.length, 'exercisesN'), tn(sets, 'setsN'));
+      if (volume > 0) sum.push(fmtInt(volume) + ' kg');
+    }
+    if (recs.length) sum.push(tr('recoveryLower') + ' ' + fmtDur(recMin));
+    if (sum.length) h += '<div class="day-sum">' + sum.map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div>';
+
+    if (!order.length && !recs.length) h += '<div class="card note-card">' + tr('dayEmpty') + '</div>';
+
+    if (order.length) {
+      var prs = prIds(null);
+      h += '<div class="sec-head"><span class="eyebrow">' + tr('exercises') + '</span></div>';
+      order.forEach(function (id) {
+        var ex = findExercise(id), bw = ex.type === 'bodyweight', list = groups[id];
+        var exSets = list.reduce(function (n, e) { return n + e.sets; }, 0);
+        h += '<div class="card hist day-ex"><button class="day-ex-head" data-action="day-open-ex" data-id="' + ex.id + '">' +
+          '<span class="badge">' + esc(initials(ex.name)) + '</span>' +
+          '<span class="ex-main"><span class="ex-name">' + esc(ex.name) + '</span>' +
+          '<span class="ex-sub">' + esc(groupLabel(ex.group)) + ' · ' + tn(exSets, 'setsN') + '</span></span>' +
+          '<span class="chev">' + icon('chevron', 16, 2.4) + '</span></button>' +
+          list.map(function (e) {
+            var sub = bw ? (e.weight > 0 ? tr('extraLoad', fmtW(e.weight)) : tr('bodyweightLower')) : '1RM ' + fmtW(oneRM(e.weight, e.reps)) + ' kg';
+            var val = bw
+              ? '<b>' + e.reps + '</b><small>' + tr('u_reps') + '</small>'
+              : '<b>' + fmtW(e.weight) + '</b><small>kg</small><span>× ' + e.reps + '</span>';
+            return '<div class="hrow"><div class="h-main"><div class="h-date">' + tn(e.sets, 'setsN') + '</div>' +
+              '<div class="h-sub">' + sub + '</div></div>' +
+              (prs[e.id] ? '<span class="pr">' + icon('trophy', 10, 2.8) + 'PR</span>' : '') +
+              '<div class="h-val">' + val + '</div></div>';
+          }).join('') + '</div>';
+      });
+    }
+
+    if (recs.length) {
+      h += '<div class="sec-head"><span class="eyebrow">' + tr('recovery') + '</span><span class="muted">' + fmtDur(recMin) + '</span></div>' +
+        '<div class="card hist">' + recs.map(function (r) {
+          var type = recoveryType(r.type);
+          return '<div class="hrow"><span class="rec-ic">' + icon(type.icon, 16, 2) + '</span><div class="h-main"><div class="h-date">' + esc(type.label) + '</div></div>' +
+            '<div class="h-val"><b>' + r.minutes + '</b><small>min</small></div></div>';
+        }).join('') + '</div>';
+    }
+
+    return h + '<button class="btn-ghost day-add" data-action="day-add-rec">' + icon('plus', 16, 2.6) + tr('addRecoveryDay') + '</button>';
+  }
+
+  /** Full log of one calendar day: every exercise with its sets, plus recovery. */
+  function openDay(t) {
+    dayCtx = { t: startOfDay(t) };
+    openSheet('<div id="day-view">' + dayHtml(dayCtx.t) + '</div>');
+  }
+
+  function showDay(t) {
+    var view = $('#day-view');
+    if (!dayCtx || !view) { openDay(t); return; }
+    dayCtx.t = startOfDay(Math.min(t, Date.now()));
+    view.innerHTML = dayHtml(dayCtx.t);
+    var sheet = view.closest('.sheet');
+    if (sheet) sheet.scrollTop = 0;
   }
 
   // ----- Add / edit exercise -----
@@ -2690,6 +2808,23 @@
         if (sets > 0) parts.push(tn(sets, 'setsN') + (vol > 0 ? ' · ' + fmtInt(vol) + ' kg' : ''));
         if (rest > 0) parts.push(tr('recoveryLower') + ' ' + fmtDur(rest));
         info.innerHTML = '<b>' + dfDayMonth.format(new Date(Number(t.getAttribute('data-t')))) + '</b> · ' + (parts.length ? parts.join(' · ') : tr('restDay'));
+        openDay(Number(t.getAttribute('data-t')));
+        break;
+      }
+
+      case 'day-go': {
+        var goT = Number(t.getAttribute('data-t'));
+        if (isFinite(goT)) showDay(goT);
+        break;
+      }
+
+      case 'day-open-ex': goTo('#/e/' + t.getAttribute('data-id')); break;
+
+      case 'day-add-rec': {
+        if (!dayCtx) break;
+        var dayT = dayCtx.t;
+        closeSheet(true);
+        openRecoveryLog(dayT);
         break;
       }
 
@@ -2881,6 +3016,11 @@
   });
 
   document.addEventListener('change', function (ev) {
+    if (ev.target.id === 'day-date') {
+      var v = ev.target.value;
+      if (v) { var p = v.split('-').map(Number); showDay(new Date(p[0], p[1] - 1, p[2]).getTime()); }
+      return;
+    }
     if (ev.target.id !== 'file-input' || !ev.target.files || !ev.target.files[0]) return;
     var reader = new FileReader();
     reader.onload = function () { restoreFrom(reader.result); };

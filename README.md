@@ -91,7 +91,14 @@ Then open http://localhost:8781.
 - A weekly goal of 2–7 training days, shown as a progress ring.
 - Streak of consecutive weeks with at least one session, the total number of sessions, and personal records from the last 30 days.
 - A physique summary: body weight, body fat and FFMI.
-- A 26-week activity calendar. Each day is shaded on five levels relative to the day with the most sets in the period. Tapping a day shows its sets and volume.
+- A 26-week activity calendar. Each day is shaded on five levels relative to the day with the most sets in the period. Tapping a day opens its day view.
+
+### Day view
+- Opened by tapping a day in the activity calendar.
+- Lists every exercise logged that day, in the order it was first logged, with each entry's weight, repetitions, sets and estimated 1RM, and personal records marked. Tapping an exercise opens its detail screen.
+- Shows the day's recovery sessions and a summary of exercises, sets, volume and recovery minutes.
+- Arrows jump to the previous or next day with any entry, and a date field opens any earlier date, including days before the 26-week calendar.
+- Recovery can be added for the shown day, for example a sauna session logged after the fact.
 - An exercise list sorted by most recent activity. Each row shows the best weight, or the best repetitions for bodyweight exercises, with a sparkline of the last 12 sessions and the change across them.
 
 ### Exercise detail
@@ -113,7 +120,7 @@ Then open http://localhost:8781.
 - The duration starts at the last value logged for the chosen activity, or at a typical default.
 - The overview shows minutes and sessions over the last 7 days, a bar for each day and the top activities.
 - The recovery screen shows minutes per week for the last 12 weeks, a breakdown by activity over the last 30 days and the full history.
-- Days with recovery are marked with a dot in the activity calendar, and tapping a day shows its recovery minutes.
+- Days with recovery are marked with a dot in the activity calendar, and the day view lists that day's sessions.
 
 ### Data management
 - A deterministic 26-week sample dataset, including bodyweight exercises, measurements and recovery sessions, can be loaded to try the app.

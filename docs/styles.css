@@ -1122,3 +1122,27 @@ textarea.code {
 @media (prefers-reduced-motion: reduce) {
   .orb, .enter .fx, .enter .heat .c, .enter .mini-grid .c, .c.today::after { animation: none !important; }
 }
+
+/* ---------- Day view ---------- */
+
+.day-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.day-nav .date-input { flex: 1; min-width: 0; text-align: center; }
+.round.flip svg { transform: scaleX(-1); }
+.round:disabled { opacity: 0.3; }
+.day-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.day-sum span {
+  padding: 6px 11px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t2);
+  font-variant-numeric: tabular-nums;
+}
+.day-sum span:first-child { color: var(--accent); background: rgba(var(--acc), 0.12); }
+.day-ex { margin-bottom: 10px; }
+.day-ex-head { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px 8px 10px; text-align: left; color: inherit; }
+.day-ex-head:active { opacity: 0.7; }
+.day-ex .hrow { padding-left: 14px; }
+.day-ex-head + .hrow { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.day-add { margin-top: 18px; }
