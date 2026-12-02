@@ -32,14 +32,14 @@
     { id: '1m', months: 1 }, { id: '3m', months: 3 }, { id: '6m', months: 6 }, { id: '1y', months: 12 }, { id: 'all', months: 0 }
   ];
 
-  /** Quick-add exercises: catalog key of the name, muscle group, type. */
+  /** Quick-add exercises: catalog key of the name, categories (main first, comma-separated), type. */
   var SUGGESTIONS = [
     ['bench', 'chest', 'weight'], ['squat', 'legs', 'weight'], ['deadlift', 'back', 'weight'],
     ['ohp', 'shoulders', 'weight'], ['hipThrust', 'glutes', 'weight'], ['row', 'back', 'weight'],
     ['pushup', 'chest', 'bodyweight'], ['pullup', 'back', 'bodyweight'], ['dip', 'chest', 'bodyweight'],
     ['bulgarian', 'legs', 'weight'], ['rdl', 'glutes', 'weight'], ['curl', 'arms', 'weight'],
     ['legRaise', 'core', 'bodyweight'], ['lunge', 'legs', 'weight'],
-    ['run', 'cardio', 'cardio'], ['bike', 'cardio', 'cardio'], ['plank', 'core', 'cardio']
+    ['run', 'cardio,legs,glutes', 'cardio'], ['bike', 'cardio,legs', 'cardio'], ['plank', 'core', 'cardio']
   ];
 
   /** New fields go at the end: backups store measurements by position. */
@@ -263,16 +263,38 @@
     });
   }
 
+  function knownGroups(custom) {
+    var known = {};
+    BUILTIN_GROUPS.forEach(function (id) { known[id] = true; });
+    custom.forEach(function (g) { known[g.id] = true; });
+    return known;
+  }
+
+  /** Extra categories of an exercise: known, unique, without the main one. */
+  function cleanAlso(list, main, known) {
+    var seen = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (id) {
+      if (typeof id !== 'string' || id === main || !known[id] || seen[id]) return;
+      seen[id] = true;
+      out.push(id);
+    });
+    return out.slice(0, 10);
+  }
+
   function normalize(data) {
     var s = emptyState(clampGoal(data.goal));
     s.groups = namedList(data.groups);
+    var known = knownGroups(s.groups);
     s.exercises = (Array.isArray(data.exercises) ? data.exercises : [])
       .filter(function (x) { return x && typeof x.id === 'string' && typeof x.name === 'string'; })
       .map(function (x) {
-        return {
+        var out = {
           id: x.id, name: x.name, group: typeof x.group === 'string' ? x.group : 'other',
           type: x.type === 'bodyweight' || x.type === 'cardio' ? x.type : 'weight', createdAt: isNum(x.createdAt) ? x.createdAt : Date.now()
         };
+        var also = cleanAlso(x.also, out.group, known);
+        if (also.length) out.also = also;
+        return out;
       });
     s.entries = (Array.isArray(data.entries) ? data.entries : []).filter(validEntry).map(function (e) {
       var o = { id: e.id, exerciseId: e.exerciseId, date: e.date, weight: e.weight, reps: e.reps, sets: e.sets };
@@ -478,6 +500,11 @@
     for (var i = 0; i < state.groups.length; i++) if (state.groups[i].id === id) return state.groups[i].label;
     return tr('g_other');
   }
+
+  /** All categories of an exercise, the main one first. */
+  function exGroups(ex) { return [ex.group].concat(ex.also || []); }
+  function inGroup(ex, id) { return ex.group === id || (ex.also || []).indexOf(id) !== -1; }
+  function groupsLabel(ex) { return exGroups(ex).map(groupLabel).join(', '); }
 
   function allGroups() {
     return BUILTIN_GROUPS.map(function (id) { return { id: id, label: tr('g_' + id) }; }).concat(state.groups);
@@ -811,7 +838,7 @@
       { key: 'pushup', group: 'chest', type: 'bodyweight', base: 0, gain: 0, reps: [15, 32] }
     ];
     lifts.forEach(function (l, i) { l.id = uid() + i; l.createdAt = addDays(today, -(total + 1 + i)); });
-    var run = { id: uid() + 'run', key: 'run', group: 'cardio', type: 'cardio', createdAt: addDays(today, -(total + 1)) };
+    var run = { id: uid() + 'run', key: 'run', group: 'cardio', also: ['legs', 'glutes'], type: 'cardio', createdAt: addDays(today, -(total + 1)) };
     var rotation = [[0, 3, 6], [1, 2, 5], [0, 1, 4], [2, 3, 4, 5, 6]];
     var skipped = { 7: true, 16: true };
     var entries = [], body = [], recovery = [], session = 0;
@@ -878,7 +905,7 @@
     return {
       exercises: lifts.map(function (l) {
         return { id: l.id, name: tr('ex_' + l.key), group: l.group, type: l.type || 'weight', createdAt: l.createdAt };
-      }).concat([{ id: run.id, name: tr('ex_run'), group: run.group, type: run.type, createdAt: run.createdAt }]),
+      }).concat([{ id: run.id, name: tr('ex_run'), group: run.group, also: run.also, type: run.type, createdAt: run.createdAt }]),
       entries: entries,
       goal: state.goal,
       groups: state.groups.slice(),
@@ -907,7 +934,9 @@
       c: pairs(state.groups),
       p: [state.profile.sex, state.profile.height],
       x: state.exercises.map(function (e) {
-        return [e.name, e.group, Math.round((e.createdAt || Date.now()) / 60000), e.type === 'bodyweight' ? 1 : (e.type === 'cardio' ? 2 : 0)];
+        var row = [e.name, e.group, Math.round((e.createdAt || Date.now()) / 60000), e.type === 'bodyweight' ? 1 : (e.type === 'cardio' ? 2 : 0)];
+        if (e.also && e.also.length) row.push(e.also);
+        return row;
       }),
       e: state.entries
         .filter(function (e) { return idx[e.exerciseId] !== undefined; })
@@ -952,6 +981,7 @@
         name: String(r[0]).slice(0, 60),
         group: known[r[1]] ? r[1] : 'other',
         type: r[3] === 1 ? 'bodyweight' : (r[3] === 2 ? 'cardio' : 'weight'),
+        also: Array.isArray(r[4]) ? r[4] : [],
         createdAt: isNum(r[2]) ? r[2] * 60000 : Date.now()
       };
     });
@@ -1053,12 +1083,12 @@
         if (!ex) return;
         if (ex.type === 'cardio') {
           var pace = paceOf(e);
-          rows.push([isoMinute(e.date), ex.name, groupLabel(ex.group), tr('typeCardio'), '', '', '', '', '',
+          rows.push([isoMinute(e.date), ex.name, groupsLabel(ex), tr('typeCardio'), '', '', '', '', '',
             e.sec ? fmtClock(e.sec) : '', num(e.km), pace ? fmtClock(pace) : '']);
           return;
         }
         var bw = ex.type === 'bodyweight';
-        rows.push([isoMinute(e.date), ex.name, groupLabel(ex.group), tr(bw ? 'typeBodyweight' : 'typeWeight'),
+        rows.push([isoMinute(e.date), ex.name, groupsLabel(ex), tr(bw ? 'typeBodyweight' : 'typeWeight'),
           num(e.weight), e.reps, e.sets, bw ? '' : num(oneRM(e.weight, e.reps)), num(volumeOf(e)), '', '', '']);
       });
     } else if (kind === 'body') {
@@ -1574,9 +1604,12 @@
       if (e.date < monthAgo) return;
       var ex = findExercise(e.exerciseId);
       if (!ex || ex.type === 'cardio') return;
-      var g = map[ex.group] || (map[ex.group] = { id: ex.group, week: 0, month: 0 });
-      g.month += e.sets;
-      if (e.date >= weekAgo) g.week += e.sets;
+      // Every category of the exercise gets its sets, so a set of lunges counts for legs and glutes.
+      exGroups(ex).forEach(function (id) {
+        var g = map[id] || (map[id] = { id: id, week: 0, month: 0 });
+        g.month += e.sets;
+        if (e.date >= weekAgo) g.week += e.sets;
+      });
     });
     return Object.keys(map).map(function (k) { return map[k]; })
       .sort(function (a, b) { return b.week - a.week || b.month - a.month; });
@@ -1807,7 +1840,7 @@
       h += '<a class="card ex-card" href="#/e/' + ex.id + '">' +
         '<span class="badge">' + esc(initials(ex.name)) + '</span>' +
         '<span class="ex-main"><span class="ex-name">' + esc(ex.name) + '</span>' +
-        '<span class="ex-sub">' + esc(groupLabel(ex.group)) + (bw ? ' · ' + tr('bodyweightLower') : '') + (cardio && ex.group !== 'cardio' ? ' · ' + tr('typeCardioLower') : '') + ' · ' + (last ? relative(last.date) : tr('noEntries')) + '</span></span>' +
+        '<span class="ex-sub">' + esc(groupsLabel(ex)) + typeSuffix(ex) + ' · ' + (last ? relative(last.date) : tr('noEntries')) + '</span></span>' +
         (trend.length > 1 ? sparkline(trend) : '') +
         '<span class="ex-val"><span class="ex-w">' + bestHtml + '</span>' +
         deltaChip(change, true) + '</span></a>';
@@ -1841,7 +1874,7 @@
 
   function typeSuffix(ex) {
     if (ex.type === 'bodyweight') return ' · ' + tr('bodyweightLower');
-    if (ex.type === 'cardio' && ex.group !== 'cardio') return ' · ' + tr('typeCardioLower');
+    if (ex.type === 'cardio' && !inGroup(ex, 'cardio')) return ' · ' + tr('typeCardioLower');
     return '';
   }
 
@@ -1889,7 +1922,7 @@
     } else {
       sub = '<span class="muted">' + tr(pts.length ? (ex.type === 'cardio' ? 'addMoreSessions' : 'addMoreForTrend') : 'noEntriesInRange') + '</span>';
     }
-    $('#d-head').innerHTML = '<div class="eyebrow accent">' + esc(groupLabel(ex.group)) + typeSuffix(ex) + '</div>' +
+    $('#d-head').innerHTML = '<div class="eyebrow accent">' + esc(groupsLabel(ex)) + typeSuffix(ex) + '</div>' +
       '<h1 class="d-title">' + esc(ex.name) + '</h1>' +
       '<div class="big xl"><span class="num">' + (shown ? fmt(shown.value) : '—') + '</span><span class="unit">' + unitLabel(metric.unit) + '</span></div>' +
       '<div class="d-sub">' + sub + '</div>';
@@ -2595,7 +2628,7 @@
         h += '<div class="card hist day-ex"><button class="day-ex-head" data-action="day-open-ex" data-id="' + ex.id + '">' +
           '<span class="badge">' + esc(initials(ex.name)) + '</span>' +
           '<span class="ex-main"><span class="ex-name">' + esc(ex.name) + '</span>' +
-          '<span class="ex-sub">' + esc(groupLabel(ex.group)) + ' · ' + (cardio ? fmtClock(exSec) : tn(exSets, 'setsN')) + '</span></span>' +
+          '<span class="ex-sub">' + esc(groupsLabel(ex)) + ' · ' + (cardio ? fmtClock(exSec) : tn(exSets, 'setsN')) + '</span></span>' +
           '<span class="chev">' + icon('chevron', 16, 2.4) + '</span></button>' +
           list.map(function (e) {
             if (cardio) {
@@ -2648,13 +2681,15 @@
 
   function groupChips(selected) {
     return allGroups().map(function (g) {
-      return '<button class="gchip' + (g.id === selected ? ' on' : '') + '" data-action="pick-group" data-value="' + esc(g.id) + '">' + esc(g.label) + '</button>';
+      var i = selected.indexOf(g.id);
+      return '<button class="gchip' + (i !== -1 ? ' on' : '') + (i === 0 && selected.length > 1 ? ' main' : '') + '" data-action="pick-group" data-value="' + esc(g.id) + '"' +
+        ' aria-pressed="' + (i !== -1) + '">' + esc(g.label) + '</button>';
     }).join('') + '<button class="gchip add" data-action="new-group">' + icon('plus', 12, 2.6) + tr('newShort') + '</button>';
   }
 
   function openExerciseSheet(editId) {
     var ex = editId ? findExercise(editId) : null;
-    exCtx = { editId: ex ? ex.id : null, group: ex ? ex.group : 'chest', type: ex ? ex.type : 'weight' };
+    exCtx = { editId: ex ? ex.id : null, groups: ex ? exGroups(ex) : ['chest'], type: ex ? ex.type : 'weight' };
     var existing = {};
     state.exercises.forEach(function (e) { existing[e.name.toLowerCase()] = true; });
     var sugs = ex ? [] : SUGGESTIONS
@@ -2667,7 +2702,8 @@
       '<button class="gchip' + (exCtx.type === 'bodyweight' ? ' on' : '') + '" data-action="pick-type" data-value="bodyweight">' + icon('user', 14, 2) + tr('typeBodyweight') + '</button>' +
       '<button class="gchip' + (exCtx.type === 'cardio' ? ' on' : '') + '" data-action="pick-type" data-value="cardio">' + icon('timer', 14, 2) + tr('typeCardio') + '</button>' +
       '</div>' +
-      '<span class="eyebrow label">' + tr('category') + '</span><div class="groups" id="group-chips">' + groupChips(exCtx.group) + '</div>' +
+      '<span class="eyebrow label">' + tr('category') + ' <span class="label-note">' + tr('categoryMulti') + '</span></span>' +
+      '<div class="groups" id="group-chips">' + groupChips(exCtx.groups) + '</div>' +
       '<div id="new-group" class="inline-add" hidden><input id="group-name" class="text-input sm" type="text" placeholder="' + tr('groupPlaceholder') + '" maxlength="24" autocomplete="off">' +
       '<button class="btn-primary sm" data-action="save-group">' + tr('add') + '</button></div>' +
       (sugs.length ? '<span class="eyebrow label">' + tr('popular') + '</span><div class="sugs">' + sugs.map(function (s) {
@@ -2684,10 +2720,24 @@
     });
   }
 
+  function renderGroupChips() {
+    var box = $('#group-chips');
+    if (box) box.innerHTML = groupChips(exCtx.groups);
+  }
+
+  /** Toggles a category; at least one stays selected and the first selected one is the main category. */
   function pickGroup(id) {
     if (!exCtx) return;
-    exCtx.group = id;
-    setChoice('#group-chips .gchip[data-action="pick-group"]', id);
+    var i = exCtx.groups.indexOf(id);
+    if (i === -1) exCtx.groups.push(id);
+    else if (exCtx.groups.length > 1) exCtx.groups.splice(i, 1);
+    renderGroupChips();
+  }
+
+  function setGroups(list) {
+    if (!exCtx || !list.length) return;
+    exCtx.groups = list.slice();
+    renderGroupChips();
   }
 
   function pickType(type) {
@@ -2707,8 +2757,8 @@
       state.groups.push({ id: id, label: label.charAt(0).toUpperCase() + label.slice(1) });
       commit();
     }
-    $('#group-chips').innerHTML = groupChips(id);
-    pickGroup(id);
+    if (exCtx.groups.indexOf(id) === -1) exCtx.groups.push(id);
+    renderGroupChips();
     input.value = '';
     $('#new-group').hidden = true;
     toast(tr(dupe ? 'groupExists' : 'groupAdded'));
@@ -2736,7 +2786,9 @@
       // Time-and-distance entries and set entries hold different fields, so logged exercises keep their side.
       if ((ex.type === 'cardio') !== (exCtx.type === 'cardio') && entriesFor(editId).length) { toast(tr('typeChangeBlocked')); return; }
       ex.name = name;
-      ex.group = exCtx.group;
+      ex.group = exCtx.groups[0];
+      if (exCtx.groups.length > 1) ex.also = exCtx.groups.slice(1);
+      else delete ex.also;
       ex.type = exCtx.type;
       commit();
       closeSheet();
@@ -2744,7 +2796,8 @@
       toast(tr('changesSaved'));
       return;
     }
-    var created = { id: uid(), name: name, group: exCtx.group, type: exCtx.type, createdAt: Date.now() };
+    var created = { id: uid(), name: name, group: exCtx.groups[0], type: exCtx.type, createdAt: Date.now() };
+    if (exCtx.groups.length > 1) created.also = exCtx.groups.slice(1);
     state.exercises.push(created);
     commit();
     closeSheet(true);
@@ -3025,10 +3078,16 @@
 
       case 'delete-group': {
         var gid = t.getAttribute('data-id');
-        var used = state.exercises.filter(function (e) { return e.group === gid; }).length;
+        var used = state.exercises.filter(function (e) { return inGroup(e, gid); }).length;
         if (used && !window.confirm(tr('confirmDeleteGroup', used))) break;
         state.groups = state.groups.filter(function (g) { return g.id !== gid; });
-        state.exercises.forEach(function (e) { if (e.group === gid) e.group = 'other'; });
+        state.exercises.forEach(function (e) {
+          if (!inGroup(e, gid)) return;
+          var rest = exGroups(e).filter(function (id) { return id !== gid; });
+          e.group = rest[0] || 'other';
+          if (rest.length > 1) e.also = rest.slice(1);
+          else delete e.also;
+        });
         commit();
         target = t.closest('.cg');
         if (target) target.parentNode.removeChild(target);
@@ -3144,7 +3203,7 @@
 
       case 'suggest':
         $('#ex-name').value = t.getAttribute('data-name');
-        pickGroup(t.getAttribute('data-group'));
+        setGroups(t.getAttribute('data-group').split(','));
         pickType(t.getAttribute('data-type'));
         updateAdd();
         break;

@@ -1,5 +1,5 @@
 /* Network-first service worker: always fresh when online, works offline from cache. */
-var CACHE = 'kinetic-v5';
+var CACHE = 'kinetic-v6';
 var ASSETS = [
   './',
   'index.html',

@@ -338,6 +338,7 @@ window.KINETIC_I18N = {
     last30: 'Ostatnie 30 dni',
     cardioAnaHint: 'Tempo liczone tylko z wpisów z dystansem.',
     category: 'Kategoria',
+    categoryMulti: '· możesz zaznaczyć kilka, pierwsza to główna',
     groupPlaceholder: 'Nazwa kategorii, np. Łydki',
     popular: 'Popularne',
     saveChanges: 'Zapisz zmiany',
@@ -416,7 +417,7 @@ window.KINETIC_I18N = {
     fileReadFailed: 'Nie udało się odczytać pliku',
 
     // Confirmations
-    confirmDeleteGroup: 'Ćwiczenia z tej kategorii ({0}) trafią do „Inne”. Usunąć kategorię?',
+    confirmDeleteGroup: 'Ta kategoria zniknie z ćwiczeń ({0}). Te, które nie mają innej kategorii, trafią do „Inne”. Usunąć ją?',
     confirmDeleteRecType: 'Wpisy tej aktywności ({0}) będą widoczne jako „Inne”. Usunąć aktywność?',
     confirmDeleteExercise: 'Usunąć „{0}” i całą jego historię?',
     confirmDeleteEntry: 'Usunąć ten wpis?',
@@ -790,6 +791,7 @@ window.KINETIC_I18N = {
     last30: 'Last 30 days',
     cardioAnaHint: 'Pace uses only entries with a distance.',
     category: 'Category',
+    categoryMulti: '· pick one or more, the first is the main one',
     groupPlaceholder: 'Category name, e.g. Calves',
     popular: 'Popular',
     saveChanges: 'Save changes',
@@ -868,7 +870,7 @@ window.KINETIC_I18N = {
     fileReadFailed: 'Could not read the file',
 
     // Confirmations
-    confirmDeleteGroup: 'Exercises in this category ({0}) will move to “Other”. Delete the category?',
+    confirmDeleteGroup: 'This category will be removed from {0} exercises. Those with no other category move to “Other”. Delete it?',
     confirmDeleteRecType: 'Entries for this activity ({0}) will show as “Other”. Delete the activity?',
     confirmDeleteExercise: 'Delete “{0}” and its entire history?',
     confirmDeleteEntry: 'Delete this entry?',

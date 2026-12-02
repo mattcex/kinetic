@@ -69,10 +69,10 @@ Then open http://localhost:8781.
 ## Features
 
 ### Exercises
-- Every exercise has a name, a category and a type, and all three can be edited later.
+- Every exercise has a name, one or more categories and a type, and all can be edited later. The first category picked is the main one; running, for example, can count as cardio, legs and glutes.
 - **Categories:**
   - Built in: chest, back, legs, glutes, shoulders, arms, core, cardio and other.
-  - Custom categories can be created from the exercise form and removed under Settings. Exercises in a removed category move to "other".
+  - Custom categories can be created from the exercise form and removed under Settings. A removed category is taken off its exercises, and those left with no category move to "other".
 - **Types:**
   - **Weighted:** the load is the weight on the bar or machine.
   - **Bodyweight**, such as push-ups or pull-ups: you log repetitions, and optionally added weight for weighted dips or pull-ups.
@@ -162,7 +162,7 @@ To try the purchase flow in a browser, serve `docs/` locally and open `http://lo
 | DOTS | `total × 500 / (a + b·bw + c·bw² + d·bw³ + e·bw⁴)` with the published sex-specific DOTS coefficients, where total is squat + bench + deadlift as estimated 1RM |
 | Progress rate | Least-squares slope of the daily estimated 1RM (most repetitions for bodyweight exercises) over the last 90 days, per 30 days. Needs at least 3 sessions spanning 14 days |
 | Load table | Target weight for `r` repetitions: `estimated 1RM / (1 + r / 30)`, rounded to 0.5 kg |
-| Sets per muscle group | Sum of logged sets per category in the last 7 days, excluding time-and-distance exercises; the average is the last 28 days divided by 4 |
+| Sets per muscle group | Sum of logged sets per category in the last 7 days, excluding time-and-distance exercises. An exercise with several categories counts its sets in each; the average is the last 28 days divided by 4 |
 | Recovery minutes | Sum of logged durations; the overview and recovery screen use a rolling 7-day window |
 
 Ratings are indicative. Body-fat ranges follow the American Council on Exercise. FFMI ranges follow Kouri et al. (1995), with lower thresholds for women.
