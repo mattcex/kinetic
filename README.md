@@ -71,11 +71,13 @@ Then open http://localhost:8781.
 ### Exercises
 - Every exercise has a name, a category and a type, and all three can be edited later.
 - **Categories:**
-  - Built in: chest, back, legs, glutes, shoulders, arms, core and other.
+  - Built in: chest, back, legs, glutes, shoulders, arms, core, cardio and other.
   - Custom categories can be created from the exercise form and removed under Settings. Exercises in a removed category move to "other".
 - **Types:**
   - **Weighted:** the load is the weight on the bar or machine.
   - **Bodyweight**, such as push-ups or pull-ups: you log repetitions, and optionally added weight for weighted dips or pull-ups.
+  - **Time and distance**, such as running, cycling or a plank: you log a duration in minutes and seconds and, optionally, a distance in km. Pace is worked out from the two.
+- An exercise that already has entries cannot switch between time and distance and the other two types, because their entries hold different fields.
 - A list of common lifts, including bodyweight ones, can be picked to fill in the form.
 
 ### Logging
@@ -83,6 +85,7 @@ Then open http://localhost:8781.
   - weight in kg (added weight for bodyweight exercises), typed in directly or adjusted in 2.5 kg steps or quick steps of 5 kg and 10 kg
   - repetitions (1–100, or 1–300 for bodyweight) and sets (1–20)
   - the date, which cannot be in the future
+- A time-and-distance entry records the duration (up to 24 hours, seconds 0–59), an optional distance up to 1,000 km and the date. The form shows the pace as you type.
 - The entry form starts with the values of the previous entry for the same exercise.
 - An entry that beats every earlier score for its exercise is marked as a personal record and shown with an animation. The score is defined under [Calculations](#calculations).
 
@@ -95,20 +98,21 @@ Then open http://localhost:8781.
 
 ### Day view
 - Opened by tapping a day in the activity calendar.
-- Lists every exercise logged that day, in the order it was first logged, with each entry's weight, repetitions, sets and estimated 1RM, and personal records marked. Tapping an exercise opens its detail screen.
+- Lists every exercise logged that day, in the order it was first logged, with each entry's weight, repetitions, sets and estimated 1RM (or time, distance and pace), and personal records marked. Tapping an exercise opens its detail screen.
 - Shows the day's recovery sessions and a summary of exercises, sets, volume and recovery minutes.
 - Arrows jump to the previous or next day with any entry, and a date field opens any earlier date, including days before the 26-week calendar.
 - Recovery can be added for the shown day, for example a sauna session logged after the fact.
 - An exercise list sorted by most recent activity. Each row shows the best weight, or the best repetitions for bodyweight exercises, with a sparkline of the last 12 sessions and the change across them.
 
 ### Exercise detail
-- A progress chart per training day for one of three metrics. Weighted exercises use estimated 1RM, top weight or volume. Bodyweight exercises use most repetitions in a set, total repetitions or added weight.
+- A progress chart per training day for one of three metrics. Weighted exercises use estimated 1RM, top weight or volume. Bodyweight exercises use most repetitions in a set, total repetitions or added weight. Time-and-distance exercises use distance, time or pace; an exercise logged with time only charts time.
+- Time-and-distance exercises show the longest distance, best pace, total distance and total time, or for time-only entries the longest, total and average time.
 - Time ranges of 1 month, 3 months, 6 months, 1 year or all time. Dragging across the chart shows the value for a single day.
 - Summary figures and the full history, with personal records marked and a delete button on each entry.
 
 ### Body and physique
 - **Profile:** sex and height, which several formulas need.
-- **Measurements:** dated entries for body weight, waist, neck, hips, shoulders and an optional body-fat percentage from another method. Each entry stores only the fields you fill in, and a second entry on the same day updates the first.
+- **Measurements:** dated entries for body weight, waist, neck, hips, shoulders, chest, biceps, thigh, calf and an optional body-fat percentage from another method. Each entry stores only the fields you fill in, and a second entry on the same day updates the first.
 - **Weight chart:** shows the change over the selected range.
 - **Indices:** each shows its value and an indicative rating. They are body fat, FFMI, lean body mass, the V ratio, waist-to-height and waist-to-hip; see [Calculations](#calculations).
 - **Relative strength:** best estimated 1RM divided by body weight for each weighted exercise.
@@ -129,7 +133,7 @@ Then open http://localhost:8781.
 ### Kinetic Pro
 Kinetic Pro is a one-time in-app purchase in the Google Play version of the Android app. It adds:
 - **Colour themes:** five accent colours (green, blue, violet, amber, silver) that apply to the whole interface, charts and calendar.
-- **Exercise analysis:** progress rate over the last 90 days, a load table with the target weight and percentage of 1RM for 1–12 repetitions next to your best set at each repetition count, and repetition statistics for bodyweight exercises.
+- **Exercise analysis:** progress rate over the last 90 days, a load table with the target weight and percentage of 1RM for 1–12 repetitions next to your best set at each repetition count, repetition statistics for bodyweight exercises, and distance, time and average pace over the last 30 days for time-and-distance exercises.
 - **Sets per muscle group:** working sets per category over the last 7 days, against a 10–20 set reference range, with the 4-week weekly average.
 - **CSV export:** workouts, body measurements and recovery as separate spreadsheet files. Polish exports use semicolons and decimal commas, as Polish spreadsheet software expects.
 
@@ -144,7 +148,8 @@ To try the purchase flow in a browser, serve `docs/` locally and open `http://lo
 | Load | Weighted: the logged weight. Bodyweight: latest body weight plus added weight |
 | Volume | `load × reps × sets`, summed per day or per week |
 | Estimated 1RM | Epley formula: `weight × (1 + reps / 30)`; equals `weight` when `reps = 1` |
-| Personal-record score | Estimated 1RM of the load. Bodyweight exercises assume 70 kg until a body weight is logged, so their records still rank by repetitions and added weight |
+| Pace | `time / distance`, shown as minutes and seconds per km. A day's pace uses the summed time and distance of its entries that have a distance |
+| Personal-record score | Estimated 1RM of the load. Bodyweight exercises assume 70 kg until a body weight is logged, so their records still rank by repetitions and added weight. Time-and-distance exercises: the longest distance, or the longest time for entries without a distance |
 | Session | A calendar day with at least one logged entry |
 | Weekly streak | Consecutive weeks (Monday-based) with at least one session. The current week counts only after it has a session. |
 | Body fat (US Navy) | Men: `495 / (1.0324 − 0.19077·log10(waist − neck) + 0.15456·log10(height)) − 450`. Women: `495 / (1.29579 − 0.35004·log10(waist + hips − neck) + 0.221·log10(height)) − 450`. All in cm. Uses the more recent of this estimate or a manually entered value |
@@ -157,7 +162,7 @@ To try the purchase flow in a browser, serve `docs/` locally and open `http://lo
 | DOTS | `total × 500 / (a + b·bw + c·bw² + d·bw³ + e·bw⁴)` with the published sex-specific DOTS coefficients, where total is squat + bench + deadlift as estimated 1RM |
 | Progress rate | Least-squares slope of the daily estimated 1RM (most repetitions for bodyweight exercises) over the last 90 days, per 30 days. Needs at least 3 sessions spanning 14 days |
 | Load table | Target weight for `r` repetitions: `estimated 1RM / (1 + r / 30)`, rounded to 0.5 kg |
-| Sets per muscle group | Sum of logged sets per category in the last 7 days; the average is the last 28 days divided by 4 |
+| Sets per muscle group | Sum of logged sets per category in the last 7 days, excluding time-and-distance exercises; the average is the last 28 days divided by 4 |
 | Recovery minutes | Sum of logged durations; the overview and recovery screen use a rolling 7-day window |
 
 Ratings are indicative. Body-fat ranges follow the American Council on Exercise. FFMI ranges follow Kouri et al. (1995), with lower thresholds for women.

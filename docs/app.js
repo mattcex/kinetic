@@ -16,12 +16,17 @@
   /** Ranks bodyweight sets against each other when no body weight has been logged yet. */
   var DEFAULT_BODY_WEIGHT = 70;
 
-  var BUILTIN_GROUPS = ['chest', 'back', 'legs', 'glutes', 'shoulders', 'arms', 'core', 'other'];
+  var BUILTIN_GROUPS = ['chest', 'back', 'legs', 'glutes', 'shoulders', 'arms', 'core', 'cardio', 'other'];
 
   var METRICS = {
     weight: [{ id: 'oneRM', unit: 'kg' }, { id: 'maxWeight', unit: 'kg' }, { id: 'volume', unit: 'kg' }],
-    bodyweight: [{ id: 'maxReps', unit: 'reps' }, { id: 'totalReps', unit: 'reps' }, { id: 'load', unit: 'kg' }]
+    bodyweight: [{ id: 'maxReps', unit: 'reps' }, { id: 'totalReps', unit: 'reps' }, { id: 'load', unit: 'kg' }],
+    cardio: [{ id: 'distance', unit: 'km' }, { id: 'duration', unit: 'time' }, { id: 'pace', unit: 'pace' }]
   };
+
+  /** Longest time-and-distance entry: 24 h, and a distance cap in km. */
+  var CARDIO_MAX_SEC = 86400;
+  var CARDIO_MAX_KM = 1000;
 
   var RANGES = [
     { id: '1m', months: 1 }, { id: '3m', months: 3 }, { id: '6m', months: 6 }, { id: '1y', months: 12 }, { id: 'all', months: 0 }
@@ -33,17 +38,24 @@
     ['ohp', 'shoulders', 'weight'], ['hipThrust', 'glutes', 'weight'], ['row', 'back', 'weight'],
     ['pushup', 'chest', 'bodyweight'], ['pullup', 'back', 'bodyweight'], ['dip', 'chest', 'bodyweight'],
     ['bulgarian', 'legs', 'weight'], ['rdl', 'glutes', 'weight'], ['curl', 'arms', 'weight'],
-    ['legRaise', 'core', 'bodyweight'], ['lunge', 'legs', 'weight']
+    ['legRaise', 'core', 'bodyweight'], ['lunge', 'legs', 'weight'],
+    ['run', 'cardio', 'cardio'], ['bike', 'cardio', 'cardio'], ['plank', 'core', 'cardio']
   ];
 
-  var BODY_FIELDS = ['weight', 'bodyFat', 'waist', 'neck', 'hips', 'shoulders'];
+  /** New fields go at the end: backups store measurements by position. */
+  var BODY_FIELDS = ['weight', 'bodyFat', 'waist', 'neck', 'hips', 'shoulders', 'chest', 'biceps', 'thigh', 'calf'];
+  var CIRCUMFERENCES = ['waist', 'neck', 'hips', 'shoulders', 'chest', 'biceps', 'thigh', 'calf'];
   var BODY_META = {
     weight: { unit: 'kg', min: 25, max: 350 },
     bodyFat: { unit: '%', min: 2, max: 70 },
     waist: { unit: 'cm', min: 40, max: 250 },
     neck: { unit: 'cm', min: 20, max: 80 },
     hips: { unit: 'cm', min: 50, max: 250 },
-    shoulders: { unit: 'cm', min: 60, max: 250 }
+    shoulders: { unit: 'cm', min: 60, max: 250 },
+    chest: { unit: 'cm', min: 50, max: 220 },
+    biceps: { unit: 'cm', min: 15, max: 80 },
+    thigh: { unit: 'cm', min: 25, max: 120 },
+    calf: { unit: 'cm', min: 15, max: 80 }
   };
 
   /** Built-in recovery activities with their icon and a default duration in minutes. */
@@ -105,7 +117,9 @@
     palette: 'M12 21a9 9 0 1 1 9-9c0 2.2-1.6 3.4-3.6 3.4H15a2 2 0 0 0-1.6 3.2c.4.5.6 1 .6 1.4 0 .6-.8 1-2 1zM7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01',
     file: 'M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8zM14 3v5h5M8.5 13h7M8.5 17h7',
     layers: 'M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5',
-    gauge: 'M4.5 18a7.5 7.5 0 1 1 15 0M12 18l3.5-4.5'
+    gauge: 'M4.5 18a7.5 7.5 0 1 1 15 0M12 18l3.5-4.5',
+    timer: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2.5M9.5 2.5h5',
+    route: 'M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 19h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16'
   };
 
   // ---------------------------------------------------------------------------
@@ -196,7 +210,7 @@
 
   var state = emptyState(4);
   var ui = {
-    route: null, metricW: 'oneRM', metricB: 'maxReps', range: '6m', bodyRange: 'all',
+    route: null, metricW: 'oneRM', metricB: 'maxReps', metricC: 'distance', range: '6m', bodyRange: 'all',
     historyLimit: 12, bodyLimit: 8, recLimit: 12, homeScroll: 0, fromHome: false
   };
   var detailCtx = null;
@@ -257,10 +271,16 @@
       .map(function (x) {
         return {
           id: x.id, name: x.name, group: typeof x.group === 'string' ? x.group : 'other',
-          type: x.type === 'bodyweight' ? 'bodyweight' : 'weight', createdAt: isNum(x.createdAt) ? x.createdAt : Date.now()
+          type: x.type === 'bodyweight' || x.type === 'cardio' ? x.type : 'weight', createdAt: isNum(x.createdAt) ? x.createdAt : Date.now()
         };
       });
-    s.entries = (Array.isArray(data.entries) ? data.entries : []).filter(validEntry);
+    s.entries = (Array.isArray(data.entries) ? data.entries : []).filter(validEntry).map(function (e) {
+      var o = { id: e.id, exerciseId: e.exerciseId, date: e.date, weight: e.weight, reps: e.reps, sets: e.sets };
+      // Time-and-distance entries: duration in seconds, optional distance in km.
+      if (isNum(e.sec) && e.sec > 0) o.sec = Math.min(CARDIO_MAX_SEC, Math.round(e.sec));
+      if (isNum(e.km) && e.km > 0) o.km = Math.min(CARDIO_MAX_KM, Math.round(e.km * 100) / 100);
+      return o;
+    });
     var p = data.profile || {};
     s.profile = {
       sex: p.sex === 'm' || p.sex === 'f' ? p.sex : null,
@@ -308,13 +328,14 @@
   // Formatting
   // ---------------------------------------------------------------------------
 
-  var nfInt, nfW, nf2, dfDayMonth, dfLong, dfFull, dfMonth, dfWeekday;
+  var nfInt, nfW, nf2, nfKm, dfDayMonth, dfLong, dfFull, dfMonth, dfWeekday;
 
   function buildFormatters() {
     var loc = lang === 'pl' ? 'pl-PL' : 'en-GB';
     nfInt = new Intl.NumberFormat(loc, { maximumFractionDigits: 0 });
     nfW = new Intl.NumberFormat(loc, { minimumFractionDigits: 0, maximumFractionDigits: 1 });
     nf2 = new Intl.NumberFormat(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    nfKm = new Intl.NumberFormat(loc, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     dfDayMonth = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' });
     dfLong = new Intl.DateTimeFormat(loc, { weekday: 'long', day: 'numeric', month: 'long' });
     dfFull = new Intl.DateTimeFormat(loc, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -325,6 +346,14 @@
   function fmtInt(v) { return nfInt.format(Math.round(v)); }
   function fmtW(v) { return nfW.format(v); }
   function fmt2(v) { return nf2.format(v); }
+  function fmtKm(v) { return nfKm.format(v); }
+
+  /** Clock-style duration from seconds: "5:07" or "1:02:30". */
+  function fmtClock(sec) {
+    sec = Math.round(sec);
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return h ? h + ':' + pad2(m) + ':' + pad2(s) : m + ':' + pad2(s);
+  }
 
   function fmtPct(f) {
     var p = f * 100;
@@ -344,7 +373,12 @@
     return min >= 120 ? { num: fmtW(Math.round(min / 6) / 10), unit: 'h' } : { num: fmtInt(min), unit: 'min' };
   }
 
-  function unitLabel(unit) { return unit === 'reps' ? tr('u_reps') : unit; }
+  function unitLabel(unit) {
+    if (unit === 'reps') return tr('u_reps');
+    if (unit === 'time') return '';
+    if (unit === 'pace') return 'min/km';
+    return unit;
+  }
 
   function pad2(n) { return n < 10 ? '0' + n : String(n); }
 
@@ -454,6 +488,18 @@
     return !!ex && ex.type === 'bodyweight';
   }
 
+  function isCardio(exerciseId) {
+    var ex = findExercise(exerciseId);
+    return !!ex && ex.type === 'cardio';
+  }
+
+  /** Seconds per km, or null without a distance. */
+  function paceOf(e) { return e.km > 0 && e.sec > 0 ? e.sec / e.km : null; }
+
+  function hasDistance(id) {
+    return state.entries.some(function (e) { return e.exerciseId === id && e.km > 0; });
+  }
+
   // ---------------------------------------------------------------------------
   // Training calculations
   // ---------------------------------------------------------------------------
@@ -466,6 +512,8 @@
 
   /** Comparable strength score used for personal records. */
   function scoreOf(e) {
+    // Time and distance: the longest distance, or the longest time for entries without one.
+    if (isCardio(e.exerciseId)) return e.km > 0 ? e.km * 10000 : (e.sec || 0) / 1000;
     if (isBodyweight(e.exerciseId)) return oneRM((bodyWeightNow() || DEFAULT_BODY_WEIGHT) + e.weight, e.reps);
     return oneRM(e.weight, e.reps);
   }
@@ -492,12 +540,20 @@
 
   /** One point per training day for the chosen metric. */
   function series(id, metric, since) {
-    var map = {};
+    var map = {}, km = {}, sec = {};
     state.entries.forEach(function (e) {
       if (e.exerciseId !== id || (since && e.date < since)) return;
       var k = startOfDay(e.date);
       var cur = map[k] || 0;
       switch (metric) {
+        case 'distance': if (e.km > 0) map[k] = cur + e.km; break;
+        case 'duration': if (e.sec > 0) map[k] = cur + e.sec; break;
+        case 'pace':
+          if (paceOf(e) === null) break;
+          km[k] = (km[k] || 0) + e.km;
+          sec[k] = (sec[k] || 0) + e.sec;
+          map[k] = sec[k] / km[k];
+          break;
         case 'volume': map[k] = cur + volumeOf(e); break;
         case 'maxWeight': map[k] = Math.max(cur, e.weight); break;
         case 'maxReps': map[k] = Math.max(cur, e.reps); break;
@@ -574,8 +630,16 @@
     });
   }
 
-  function metricsFor(ex) { return METRICS[ex.type === 'bodyweight' ? 'bodyweight' : 'weight']; }
-  function metricKey(ex) { return ex.type === 'bodyweight' ? 'metricB' : 'metricW'; }
+  function metricsFor(ex) {
+    if (ex.type === 'cardio') {
+      // Entries with time only (a plank, say) have no distance or pace to chart.
+      var any = state.entries.some(function (e) { return e.exerciseId === ex.id; });
+      return any && !hasDistance(ex.id) ? [METRICS.cardio[1]] : METRICS.cardio;
+    }
+    return METRICS[ex.type === 'bodyweight' ? 'bodyweight' : 'weight'];
+  }
+
+  function metricKey(ex) { return ex.type === 'bodyweight' ? 'metricB' : (ex.type === 'cardio' ? 'metricC' : 'metricW'); }
 
   function currentMetric(ex) {
     var list = metricsFor(ex), id = ui[metricKey(ex)];
@@ -618,7 +682,7 @@
   function bestLift(test) {
     var best = null;
     state.exercises.forEach(function (x) {
-      if (x.type === 'bodyweight' || !test(x.name.toLowerCase())) return;
+      if (x.type !== 'weight' || !test(x.name.toLowerCase())) return;
       var v = bestOneRM(x.id);
       if (v && (!best || v > best.value)) best = { value: v, ex: x };
     });
@@ -656,7 +720,7 @@
     out.dots = null;
     if (out.weight) {
       out.strength = state.exercises
-        .filter(function (x) { return x.type !== 'bodyweight'; })
+        .filter(function (x) { return x.type === 'weight'; })
         .map(function (x) { var b = bestOneRM(x.id); return b ? { ex: x, oneRM: b, ratio: b / out.weight } : null; })
         .filter(Boolean)
         .sort(function (a, b) { return b.ratio - a.ratio; })
@@ -747,6 +811,7 @@
       { key: 'pushup', group: 'chest', type: 'bodyweight', base: 0, gain: 0, reps: [15, 32] }
     ];
     lifts.forEach(function (l, i) { l.id = uid() + i; l.createdAt = addDays(today, -(total + 1 + i)); });
+    var run = { id: uid() + 'run', key: 'run', group: 'cardio', type: 'cardio', createdAt: addDays(today, -(total + 1)) };
     var rotation = [[0, 3, 6], [1, 2, 5], [0, 1, 4], [2, 3, 4, 5, 6]];
     var skipped = { 7: true, 16: true };
     var entries = [], body = [], recovery = [], session = 0;
@@ -766,6 +831,10 @@
           m.neck = 39.5;
           m.hips = Math.round((101 - 2 * progress) * 2) / 2;
           m.shoulders = Math.round((117 + 4 * progress) * 2) / 2;
+          m.chest = Math.round((104 + 3 * progress) * 2) / 2;
+          m.biceps = Math.round((37 + 1.5 * progress) * 2) / 2;
+          m.thigh = Math.round((59 + 1.5 * progress) * 2) / 2;
+          m.calf = 38.5;
         }
         body.push(m);
       }
@@ -776,6 +845,13 @@
         if (rnd() < 0.5) rest('cold', day + 18.5 * 3600000, 2 + Math.floor(rnd() * 3));
       }
       if (skipped[Math.floor((total - off) / 7)]) continue;
+      // Easy runs on Tuesdays and Thursdays: a little longer and faster over the months.
+      if ((wd === 2 || wd === 4) && rnd() < 0.7) {
+        var km = Math.round((4 + 3.5 * progress + (rnd() - 0.5) * 1.5) * 100) / 100;
+        var pace = 375 - 45 * progress + (rnd() - 0.5) * 20;
+        entries.push({ id: uid() + 'k' + off, exerciseId: run.id, date: Math.min(day + 18 * 3600000, Date.now() - 60000),
+          weight: 0, reps: 1, sets: 1, sec: Math.round(km * pace), km: km });
+      }
       var planned = wd === 1 || wd === 3 || wd === 5;
       var bonus = wd === 6 && rnd() < 0.35;
       if (!planned && !bonus) continue;
@@ -802,7 +878,7 @@
     return {
       exercises: lifts.map(function (l) {
         return { id: l.id, name: tr('ex_' + l.key), group: l.group, type: l.type || 'weight', createdAt: l.createdAt };
-      }),
+      }).concat([{ id: run.id, name: tr('ex_run'), group: run.group, type: run.type, createdAt: run.createdAt }]),
       entries: entries,
       goal: state.goal,
       groups: state.groups.slice(),
@@ -831,11 +907,15 @@
       c: pairs(state.groups),
       p: [state.profile.sex, state.profile.height],
       x: state.exercises.map(function (e) {
-        return [e.name, e.group, Math.round((e.createdAt || Date.now()) / 60000), e.type === 'bodyweight' ? 1 : 0];
+        return [e.name, e.group, Math.round((e.createdAt || Date.now()) / 60000), e.type === 'bodyweight' ? 1 : (e.type === 'cardio' ? 2 : 0)];
       }),
       e: state.entries
         .filter(function (e) { return idx[e.exerciseId] !== undefined; })
-        .map(function (e) { return [idx[e.exerciseId], Math.round(e.date / 60000), e.weight, e.reps, e.sets]; }),
+        .map(function (e) {
+          var row = [idx[e.exerciseId], Math.round(e.date / 60000), e.weight, e.reps, e.sets];
+          if (e.sec) row.push(e.sec, opt(e.km));
+          return row;
+        }),
       b: state.body.map(function (b) {
         return [Math.round(b.date / 60000)].concat(BODY_FIELDS.map(function (f) { return opt(b[f]); }));
       }),
@@ -871,13 +951,16 @@
         id: uid() + 'x' + i,
         name: String(r[0]).slice(0, 60),
         group: known[r[1]] ? r[1] : 'other',
-        type: r[3] === 1 ? 'bodyweight' : 'weight',
+        type: r[3] === 1 ? 'bodyweight' : (r[3] === 2 ? 'cardio' : 'weight'),
         createdAt: isNum(r[2]) ? r[2] * 60000 : Date.now()
       };
     });
     var entries = data.e.map(function (r, i) {
       if (!Array.isArray(r) || !exercises[r[0]]) return null;
-      return { id: uid() + 'e' + i, exerciseId: exercises[r[0]].id, date: r[1] * 60000, weight: Number(r[2]), reps: Number(r[3]), sets: Number(r[4]) };
+      var e = { id: uid() + 'e' + i, exerciseId: exercises[r[0]].id, date: r[1] * 60000, weight: Number(r[2]), reps: Number(r[3]), sets: Number(r[4]) };
+      if (isNum(r[5])) e.sec = r[5];
+      if (isNum(r[6])) e.km = r[6];
+      return e;
     }).filter(validEntry);
     var body = (Array.isArray(data.b) ? data.b : []).map(function (r, i) {
       if (!Array.isArray(r) || !isNum(r[0])) return null;
@@ -968,9 +1051,15 @@
       state.entries.slice().sort(byDate).forEach(function (e) {
         var ex = findExercise(e.exerciseId);
         if (!ex) return;
+        if (ex.type === 'cardio') {
+          var pace = paceOf(e);
+          rows.push([isoMinute(e.date), ex.name, groupLabel(ex.group), tr('typeCardio'), '', '', '', '', '',
+            e.sec ? fmtClock(e.sec) : '', num(e.km), pace ? fmtClock(pace) : '']);
+          return;
+        }
         var bw = ex.type === 'bodyweight';
         rows.push([isoMinute(e.date), ex.name, groupLabel(ex.group), tr(bw ? 'typeBodyweight' : 'typeWeight'),
-          num(e.weight), e.reps, e.sets, bw ? '' : num(oneRM(e.weight, e.reps)), num(volumeOf(e))]);
+          num(e.weight), e.reps, e.sets, bw ? '' : num(oneRM(e.weight, e.reps)), num(volumeOf(e)), '', '', '']);
       });
     } else if (kind === 'body') {
       state.body.slice().sort(byDate).forEach(function (b) {
@@ -1484,7 +1573,7 @@
     state.entries.forEach(function (e) {
       if (e.date < monthAgo) return;
       var ex = findExercise(e.exerciseId);
-      if (!ex) return;
+      if (!ex || ex.type === 'cardio') return;
       var g = map[ex.group] || (map[ex.group] = { id: ex.group, week: 0, month: 0 });
       g.month += e.sets;
       if (e.date >= weekAgo) g.week += e.sets;
@@ -1705,18 +1794,22 @@
     var h = '<section class="fx" style="--d:.2s"><div class="sec-head"><span class="eyebrow">' + tr('exercises') + '</span>' +
       '<button class="chip-btn" data-action="add-exercise">' + icon('plus', 13, 2.8) + tr('add') + '</button></div>';
     sortedExercises().forEach(function (ex) {
-      var bw = ex.type === 'bodyweight';
+      var bw = ex.type === 'bodyweight', cardio = ex.type === 'cardio', km = cardio && hasDistance(ex.id);
       var list = entriesFor(ex.id);
-      var trend = series(ex.id, bw ? 'maxReps' : 'oneRM', 0).slice(-12).map(function (p) { return p.value; });
-      var best = bw ? bestReps(ex.id) : bestWeight(ex.id);
+      var trendMetric = cardio ? (km ? 'distance' : 'duration') : (bw ? 'maxReps' : 'oneRM');
+      var trend = series(ex.id, trendMetric, 0).slice(-12).map(function (p) { return p.value; });
+      var best = cardio ? bestOf(ex.id, function (e) { return km ? (e.km || 0) : (e.sec || 0); }) : (bw ? bestReps(ex.id) : bestWeight(ex.id));
+      var bestHtml = best === null ? '<b>—</b>'
+        : (cardio ? (km ? '<b>' + fmtKm(best) + '</b><small>km</small>' : '<b>' + fmtClock(best) + '</b>')
+          : '<b>' + (bw ? fmtInt(best) : fmtW(best)) + '</b><small>' + (bw ? tr('u_reps') : 'kg') + '</small>');
       var change = trend.length > 1 && trend[0] > 0 ? (trend[trend.length - 1] - trend[0]) / trend[0] : null;
       var last = list.length ? list[list.length - 1] : null;
       h += '<a class="card ex-card" href="#/e/' + ex.id + '">' +
         '<span class="badge">' + esc(initials(ex.name)) + '</span>' +
         '<span class="ex-main"><span class="ex-name">' + esc(ex.name) + '</span>' +
-        '<span class="ex-sub">' + esc(groupLabel(ex.group)) + (bw ? ' · ' + tr('bodyweightLower') : '') + ' · ' + (last ? relative(last.date) : tr('noEntries')) + '</span></span>' +
+        '<span class="ex-sub">' + esc(groupLabel(ex.group)) + (bw ? ' · ' + tr('bodyweightLower') : '') + (cardio && ex.group !== 'cardio' ? ' · ' + tr('typeCardioLower') : '') + ' · ' + (last ? relative(last.date) : tr('noEntries')) + '</span></span>' +
         (trend.length > 1 ? sparkline(trend) : '') +
-        '<span class="ex-val"><span class="ex-w">' + (best !== null ? '<b>' + (bw ? fmtInt(best) : fmtW(best)) + '</b><small>' + (bw ? tr('u_reps') : 'kg') + '</small>' : '<b>—</b>') + '</span>' +
+        '<span class="ex-val"><span class="ex-w">' + bestHtml + '</span>' +
         deltaChip(change, true) + '</span></a>';
     });
     return h + '</section>';
@@ -1740,10 +1833,16 @@
 
   function chartOptsFor(ex) {
     var metric = currentMetric(ex);
-    return {
-      fmt: metric.unit === 'kg' && metric.id !== 'volume' ? fmtW : fmtInt,
-      onSelect: renderHead
-    };
+    var fmt = metric.unit === 'km' ? fmtKm
+      : (metric.unit === 'time' || metric.unit === 'pace' ? fmtClock
+        : (metric.unit === 'kg' && metric.id !== 'volume' ? fmtW : fmtInt));
+    return { fmt: fmt, onSelect: renderHead };
+  }
+
+  function typeSuffix(ex) {
+    if (ex.type === 'bodyweight') return ' · ' + tr('bodyweightLower');
+    if (ex.type === 'cardio' && ex.group !== 'cardio') return ' · ' + tr('typeCardioLower');
+    return '';
   }
 
   function renderDetail(id, enter) {
@@ -1765,7 +1864,7 @@
       '<section id="d-pro" class="fx" style="--d:.18s"></section>' +
       '<section id="d-hist" class="fx" style="--d:.2s"></section>' +
       '</div>' +
-      '<div class="bottom-bar"><button class="btn-primary" data-action="log" data-id="' + ex.id + '">' + icon('plus', 16, 2.8) + tr('addSet') + '</button></div>';
+      '<div class="bottom-bar"><button class="btn-primary" data-action="log" data-id="' + ex.id + '">' + icon('plus', 16, 2.8) + tr(ex.type === 'cardio' ? 'addSession' : 'addSet') + '</button></div>';
     detailCtx = { ex: ex, pts: currentPoints(ex) };
     renderHead(null);
     placeThumbs();
@@ -1784,18 +1883,48 @@
     if (selected) {
       sub = '<span>' + esc(dfLong.format(new Date(selected.date))) + '</span>';
     } else if (pts.length > 1 && pts[0].value > 0) {
-      sub = deltaChip((pts[pts.length - 1].value - pts[0].value) / pts[0].value) + '<span class="muted">' + tr('rc_' + ui.range) + '</span>';
+      var change = (pts[pts.length - 1].value - pts[0].value) / pts[0].value;
+      // A lower pace is faster, so the chip shows it as an improvement.
+      sub = deltaChip(metric.id === 'pace' ? -change : change) + '<span class="muted">' + tr('rc_' + ui.range) + '</span>';
     } else {
-      sub = '<span class="muted">' + tr(pts.length ? 'addMoreForTrend' : 'noEntriesInRange') + '</span>';
+      sub = '<span class="muted">' + tr(pts.length ? (ex.type === 'cardio' ? 'addMoreSessions' : 'addMoreForTrend') : 'noEntriesInRange') + '</span>';
     }
-    $('#d-head').innerHTML = '<div class="eyebrow accent">' + esc(groupLabel(ex.group)) + (ex.type === 'bodyweight' ? ' · ' + tr('bodyweightLower') : '') + '</div>' +
+    $('#d-head').innerHTML = '<div class="eyebrow accent">' + esc(groupLabel(ex.group)) + typeSuffix(ex) + '</div>' +
       '<h1 class="d-title">' + esc(ex.name) + '</h1>' +
       '<div class="big xl"><span class="num">' + (shown ? fmt(shown.value) : '—') + '</span><span class="unit">' + unitLabel(metric.unit) + '</span></div>' +
       '<div class="d-sub">' + sub + '</div>';
   }
 
+  /** Totals and bests of a time-and-distance exercise. */
+  function cardioStats(list) {
+    var st = { km: 0, sec: 0, longest: 0, longestSec: 0, bestPace: null };
+    list.forEach(function (e) {
+      st.km += e.km || 0;
+      st.sec += e.sec || 0;
+      if ((e.km || 0) > st.longest) st.longest = e.km;
+      if ((e.sec || 0) > st.longestSec) st.longestSec = e.sec;
+      var p = paceOf(e);
+      if (p !== null && (st.bestPace === null || p < st.bestPace)) st.bestPace = p;
+    });
+    return st;
+  }
+
   function renderStats(ex) {
     var list = entriesFor(ex.id);
+    if (ex.type === 'cardio') {
+      var c = cardioStats(list), days = uniqueDays(list);
+      var totalH = c.sec >= 7200;
+      var timeTile = c.sec < 3600 ? tile('timer', fmtClock(c.sec), '', tr('totalTime'))
+        : tile('timer', totalH ? fmtW(Math.round(c.sec / 360) / 10) : fmtInt(c.sec / 60), totalH ? 'h' : 'min', tr('totalTime'));
+      $('#d-stats').innerHTML = c.km > 0
+        ? tile('trophy', fmtKm(c.longest), 'km', tr('longestDistance')) +
+          tile('gauge', c.bestPace !== null ? fmtClock(c.bestPace) : '—', 'min/km', tr('bestPace')) +
+          tile('route', fmtKm(Math.round(c.km * 10) / 10), 'km', tr('totalDistance')) + timeTile
+        : tile('trophy', c.longestSec ? fmtClock(c.longestSec) : '—', '', tr('longestTime')) +
+          tile('calendar', String(days), '', tr('sessionsLabel')) + timeTile +
+          tile('bars', list.length ? fmtClock(c.sec / list.length) : '—', '', tr('avgTime'));
+      return;
+    }
     var total = list.reduce(function (s, e) { return s + volumeOf(e); }, 0);
     if (ex.type === 'bodyweight') {
       var reps = list.reduce(function (s, e) { return s + e.reps * e.sets; }, 0);
@@ -1823,6 +1952,19 @@
     if (!list.length) { el.innerHTML = ''; return; }
     var head = '<div class="sec-head"><span class="eyebrow">' + tr('analysis') + '</span></div>';
     if (!hasPro()) { el.innerHTML = head + proLock('Analysis'); return; }
+    if (ex.type === 'cardio') {
+      var since = Date.now() - 30 * DAY;
+      var recent = cardioStats(list.filter(function (e) { return e.date >= since; }));
+      var withKm = list.filter(function (e) { return e.date >= since && paceOf(e) !== null; });
+      var kmSum = 0, secSum = 0;
+      withKm.forEach(function (e) { kmSum += e.km; secSum += e.sec; });
+      el.innerHTML = head + '<div class="card ana"><div class="k">' + tr('last30') + '</div><div class="trio ana-trio">' +
+        '<div><b>' + (recent.km > 0 ? fmtKm(Math.round(recent.km * 10) / 10) + '<small>km</small>' : '—') + '</b><span>' + tr('m_distance') + '</span></div>' +
+        '<div><b>' + (recent.sec ? fmtDur(recent.sec / 60) : '—') + '</b><span>' + tr('m_duration') + '</span></div>' +
+        '<div><b>' + (kmSum > 0 ? fmtClock(secSum / kmSum) + '<small>/km</small>' : '—') + '</b><span>' + tr('avgPace') + '</span></div>' +
+        '</div><div class="hint">' + tr('cardioAnaHint') + '</div></div>';
+      return;
+    }
     var bw = ex.type === 'bodyweight';
     var unit = bw ? tr('u_reps') : 'kg';
     var rate = progressRate(ex.id, bw ? 'maxReps' : 'oneRM');
@@ -1852,8 +1994,19 @@
     el.innerHTML = h + '</div>';
   }
 
+  /** One time-and-distance entry as history-row parts: label, sub line and value. */
+  function cardioRow(e) {
+    var pace = paceOf(e);
+    return {
+      sub: pace !== null ? fmtClock(pace) + ' min/km' : tr('timeOnly'),
+      val: e.km > 0
+        ? '<b>' + fmtKm(e.km) + '</b><small>km</small><span>' + fmtClock(e.sec || 0) + '</span>'
+        : '<b>' + fmtClock(e.sec || 0) + '</b>'
+    };
+  }
+
   function renderHistory(ex) {
-    var bw = ex.type === 'bodyweight';
+    var bw = ex.type === 'bodyweight', cardio = ex.type === 'cardio';
     var list = entriesFor(ex.id).reverse();
     var prs = prIds(ex.id);
     var h = '<div class="sec-head"><span class="eyebrow">' + tr('history') + '</span><span class="muted">' + tn(list.length, 'entries') + '</span></div>';
@@ -1861,10 +2014,17 @@
       h += '<div class="card note-card">' + tr('historyEmpty') + '</div>';
     } else {
       h += '<div class="card hist">' + list.slice(0, ui.historyLimit).map(function (e) {
-        var sub = bw ? (e.weight > 0 ? tr('extraLoad', fmtW(e.weight)) : tr('bodyweightLower')) : '1RM ' + fmtW(oneRM(e.weight, e.reps)) + ' kg';
-        var val = bw
-          ? '<b>' + e.reps + '</b><small>' + tr('u_reps') + '</small><span>× ' + e.sets + '</span>'
-          : '<b>' + fmtW(e.weight) + '</b><small>kg</small><span>× ' + e.reps + ' × ' + e.sets + '</span>';
+        var sub, val;
+        if (cardio) {
+          var c = cardioRow(e);
+          sub = c.sub;
+          val = c.val;
+        } else {
+          sub = bw ? (e.weight > 0 ? tr('extraLoad', fmtW(e.weight)) : tr('bodyweightLower')) : '1RM ' + fmtW(oneRM(e.weight, e.reps)) + ' kg';
+          val = bw
+            ? '<b>' + e.reps + '</b><small>' + tr('u_reps') + '</small><span>× ' + e.sets + '</span>'
+            : '<b>' + fmtW(e.weight) + '</b><small>kg</small><span>× ' + e.reps + ' × ' + e.sets + '</span>';
+        }
         return '<div class="hrow"><div><div class="h-date">' + dfDayMonth.format(new Date(e.date)) + '</div>' +
           '<div class="h-sub">' + sub + '</div></div>' +
           (prs[e.id] ? '<span class="pr">' + icon('trophy', 10, 2.8) + 'PR</span>' : '') +
@@ -1978,7 +2138,7 @@
     var el = $('#b-log');
     if (!el) return;
     var list = state.body.slice().sort(function (a, b) { return b.date - a.date; });
-    var latest = ['waist', 'neck', 'hips', 'shoulders'].map(function (f) {
+    var latest = CIRCUMFERENCES.map(function (f) {
       var l = latestBody(f);
       return '<div><b>' + (l ? fmtW(l.value) + '<small>cm</small>' : '—') + '</b><span>' + tr('b_' + f) + '</span></div>';
     }).join('');
@@ -1987,7 +2147,7 @@
     if (list.length) {
       h += '<div class="card hist">' + list.slice(0, ui.bodyLimit).map(function (b) {
         var parts = [];
-        ['bodyFat', 'waist', 'neck', 'hips', 'shoulders'].forEach(function (f) {
+        ['bodyFat'].concat(CIRCUMFERENCES).forEach(function (f) {
           if (b[f] !== undefined) parts.push(tr('bs_' + f) + ' ' + fmtW(b[f]) + (f === 'bodyFat' ? '%' : ''));
         });
         return '<div class="hrow"><div class="h-main"><div class="h-date">' + dfDayMonth.format(new Date(b.date)) + '</div>' +
@@ -2124,6 +2284,7 @@
   function openLog(exId) {
     var ex = findExercise(exId);
     if (!ex) return;
+    if (ex.type === 'cardio') { openCardioLog(ex); return; }
     var bw = ex.type === 'bodyweight';
     var list = entriesFor(exId), last = list.length ? list[list.length - 1] : null;
     logCtx = {
@@ -2154,7 +2315,86 @@
     updateLog();
   }
 
+  // ----- Log time and distance -----
+
+  function openCardioLog(ex) {
+    var list = entriesFor(ex.id), last = list.length ? list[list.length - 1] : null;
+    var sec = last && last.sec ? last.sec : 1800;
+    logCtx = { ex: ex, cardio: true, best: bestScore(ex.id), isRecord: false };
+    var today = isoDay(Date.now());
+    openSheet('<div class="sheet-head"><div class="eyebrow accent">' + tr('newSession') + typeSuffix(ex) + '</div><h2>' + esc(ex.name) + '</h2></div>' +
+      '<div class="card weight-card time-card">' +
+      '<label class="weight-field"><input id="t-min" type="text" inputmode="numeric" autocomplete="off" value="' + Math.floor(sec / 60) + '" aria-label="' + tr('minutesLong') + '">' +
+      '<span class="eyebrow">' + tr('minutesLong') + '</span></label><span class="time-sep">:</span>' +
+      '<label class="weight-field"><input id="t-sec" type="text" inputmode="numeric" autocomplete="off" value="' + pad2(sec % 60) + '" aria-label="' + tr('secondsLong') + '">' +
+      '<span class="eyebrow">' + tr('secondsLong') + '</span></label></div>' +
+      '<div class="chips4">' + [-5, -1, 1, 5].map(function (s) {
+        return '<button class="qchip' + (s > 0 ? ' plus' : '') + '" data-action="t-step" data-step="' + s + '">' + (s > 0 ? '+' : '−') + Math.abs(s) + ' min</button>';
+      }).join('') + '</div>' +
+      '<div class="card row-card"><span class="lbl">' + tr('distance') + ' <small class="muted">' + tr('optional') + '</small></span>' +
+      '<label class="field"><input id="k-input" class="text-input sm km-input" type="text" inputmode="decimal" autocomplete="off" placeholder="—" value="' +
+      (last && last.km ? inputNum(last.km) : '') + '" aria-label="' + tr('distance') + '"><span>km</span></label></div>' +
+      '<div class="card row-card"><span class="lbl">' + tr('date') + '</span><input id="d-input" class="date-input" type="date" value="' + today + '" max="' + today + '"></div>' +
+      '<div class="sum">' +
+      '<div class="card tile s-1rm"><div class="k">' + tr('m_pace') + '</div><div class="v" id="s-pace"></div></div>' +
+      '<div class="card tile"><div class="k">' + tr('m_duration') + '</div><div class="v" id="s-time"></div></div>' +
+      '<div class="card tile"><div class="k">' + tr('record') + '</div><div class="v">' + recordText() + '</div></div>' +
+      '</div>' +
+      '<button class="btn-primary" id="save-entry" data-action="save-entry">' + icon('check', 17, 2.8) + '<span>' + tr('save') + '</span></button>');
+    updateLog();
+  }
+
+  /** Reads the time-and-distance form: { sec, km, ok }. An empty distance is allowed. */
+  function cardioInput() {
+    var m = $('#t-min').value.trim(), s = $('#t-sec').value.trim(), k = $('#k-input').value.trim();
+    var min = m ? parseNum(m) : 0, sec = s ? parseNum(s) : 0, km = k ? parseNum(k) : 0;
+    var total = Math.round(min * 60 + sec);
+    var ok = isFinite(min) && isFinite(sec) && min >= 0 && sec >= 0 && sec < 60 && total > 0 && total <= CARDIO_MAX_SEC &&
+      isFinite(km) && km >= 0 && km <= CARDIO_MAX_KM;
+    return { sec: total, km: ok ? Math.round(km * 100) / 100 : 0, ok: ok };
+  }
+
+  function updateCardio() {
+    var v = cardioInput();
+    var score = v.km > 0 ? v.km * 10000 : v.sec / 1000;
+    logCtx.isRecord = v.ok && logCtx.best !== null && score > logCtx.best + 0.01;
+    $('#s-pace').innerHTML = v.ok && v.km > 0 ? fmtClock(v.sec / v.km) + '<small>/km</small>' : '—';
+    $('#s-time').innerHTML = v.ok ? fmtClock(v.sec) : '—';
+    $('.s-1rm').classList.toggle('hl', logCtx.isRecord);
+    var btn = $('#save-entry');
+    btn.disabled = !v.ok;
+    btn.querySelector('span').textContent = tr(logCtx.isRecord ? 'saveRecord' : 'save');
+  }
+
+  function stepMinutes(step) {
+    var input = $('#t-min');
+    if (!input) return;
+    var v = parseNum(input.value);
+    input.value = String(Math.max(0, Math.round((isFinite(v) ? v : 0) + step)));
+    bump(input);
+    updateLog();
+  }
+
+  function saveCardio() {
+    var v = cardioInput();
+    if (!v.ok) { toast(tr('timeInvalid')); return; }
+    var ctx = logCtx;
+    var entry = { id: uid(), exerciseId: ctx.ex.id, date: pickedDate($('#d-input').value), weight: 0, reps: 1, sets: 1, sec: v.sec };
+    if (v.km > 0) entry.km = v.km;
+    state.entries.push(entry);
+    commit();
+    closeSheet();
+    refresh();
+    if (!ctx.isRecord) { toast(tr('sessionSaved')); return; }
+    if (v.km > 0) celebrate(fmtKm(v.km), 'km', tr('longestDistanceLong'));
+    else celebrate(fmtClock(v.sec), '', tr('longestTimeLong'));
+  }
+
   function recordText() {
+    if (logCtx.cardio) {
+      if (logCtx.best === null || logCtx.best <= 0) return '—';
+      return logCtx.best >= 10000 ? fmtKm(logCtx.best / 10000) + '<small>km</small>' : fmtClock(logCtx.best * 1000);
+    }
     if (logCtx.bw) return logCtx.bestReps !== null ? fmtInt(logCtx.bestReps) + '<small>' + tr('u_reps') + '</small>' : '—';
     return logCtx.best !== null ? fmtW(logCtx.best) + '<small>kg</small>' : '—';
   }
@@ -2167,6 +2407,7 @@
 
   function updateLog() {
     if (!logCtx) return;
+    if (logCtx.cardio) { updateCardio(); return; }
     var w = logWeight();
     var valid = logCtx.bw ? w >= 0 : w > 0;
     var score = valid ? (logCtx.bw ? oneRM((bodyWeightNow() || DEFAULT_BODY_WEIGHT) + w, logCtx.reps) : oneRM(w, logCtx.reps)) : 0;
@@ -2187,6 +2428,7 @@
 
   function saveEntry() {
     if (!logCtx) return;
+    if (logCtx.cardio) { saveCardio(); return; }
     var w = logWeight();
     if (logCtx.bw ? !(w >= 0) : !(w > 0)) return;
     var ctx = logCtx;
@@ -2320,10 +2562,11 @@
       dayNavBtn(nb.next, tr('nextDay'), false) + '</div>';
 
     // Group the sets by exercise, in the order the exercises were first logged that day.
-    var order = [], groups = {}, sets = 0, volume = 0;
+    var order = [], groups = {}, sets = 0, volume = 0, km = 0, cardioSec = 0;
     entries.forEach(function (e) {
       if (!groups[e.exerciseId]) { groups[e.exerciseId] = []; order.push(e.exerciseId); }
       groups[e.exerciseId].push(e);
+      if (isCardio(e.exerciseId)) { km += e.km || 0; cardioSec += e.sec || 0; return; }
       sets += e.sets;
       volume += volumeOf(e);
     });
@@ -2331,8 +2574,11 @@
 
     var sum = [];
     if (order.length) {
-      sum.push(tn(order.length, 'exercisesN'), tn(sets, 'setsN'));
+      sum.push(tn(order.length, 'exercisesN'));
+      if (sets > 0) sum.push(tn(sets, 'setsN'));
       if (volume > 0) sum.push(fmtInt(volume) + ' kg');
+      if (km > 0) sum.push(fmtKm(Math.round(km * 100) / 100) + ' km');
+      if (cardioSec > 0) sum.push(fmtClock(cardioSec));
     }
     if (recs.length) sum.push(tr('recoveryLower') + ' ' + fmtDur(recMin));
     if (sum.length) h += '<div class="day-sum">' + sum.map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div>';
@@ -2343,14 +2589,22 @@
       var prs = prIds(null);
       h += '<div class="sec-head"><span class="eyebrow">' + tr('exercises') + '</span></div>';
       order.forEach(function (id) {
-        var ex = findExercise(id), bw = ex.type === 'bodyweight', list = groups[id];
+        var ex = findExercise(id), bw = ex.type === 'bodyweight', cardio = ex.type === 'cardio', list = groups[id];
         var exSets = list.reduce(function (n, e) { return n + e.sets; }, 0);
+        var exSec = list.reduce(function (n, e) { return n + (e.sec || 0); }, 0);
         h += '<div class="card hist day-ex"><button class="day-ex-head" data-action="day-open-ex" data-id="' + ex.id + '">' +
           '<span class="badge">' + esc(initials(ex.name)) + '</span>' +
           '<span class="ex-main"><span class="ex-name">' + esc(ex.name) + '</span>' +
-          '<span class="ex-sub">' + esc(groupLabel(ex.group)) + ' · ' + tn(exSets, 'setsN') + '</span></span>' +
+          '<span class="ex-sub">' + esc(groupLabel(ex.group)) + ' · ' + (cardio ? fmtClock(exSec) : tn(exSets, 'setsN')) + '</span></span>' +
           '<span class="chev">' + icon('chevron', 16, 2.4) + '</span></button>' +
           list.map(function (e) {
+            if (cardio) {
+              var c = cardioRow(e);
+              return '<div class="hrow"><div class="h-main"><div class="h-date">' + (e.km > 0 ? fmtClock(e.sec || 0) : tr('m_duration')) + '</div>' +
+                '<div class="h-sub">' + c.sub + '</div></div>' +
+                (prs[e.id] ? '<span class="pr">' + icon('trophy', 10, 2.8) + 'PR</span>' : '') +
+                '<div class="h-val">' + (e.km > 0 ? '<b>' + fmtKm(e.km) + '</b><small>km</small>' : '<b>' + fmtClock(e.sec || 0) + '</b>') + '</div></div>';
+            }
             var sub = bw ? (e.weight > 0 ? tr('extraLoad', fmtW(e.weight)) : tr('bodyweightLower')) : '1RM ' + fmtW(oneRM(e.weight, e.reps)) + ' kg';
             var val = bw
               ? '<b>' + e.reps + '</b><small>' + tr('u_reps') + '</small>'
@@ -2408,16 +2662,17 @@
       .filter(function (s) { return !existing[s[0].toLowerCase()]; });
     openSheet('<div class="sheet-head"><div class="eyebrow accent">' + tr(ex ? 'editExercise' : 'newExercise') + '</div><h2>' + (ex ? esc(ex.name) : tr('newExerciseTitle')) + '</h2></div>' +
       '<input id="ex-name" class="text-input" type="text" placeholder="' + tr('exerciseName') + '" autocomplete="off" maxlength="40" enterkeyhint="done" value="' + (ex ? esc(ex.name) : '') + '">' +
-      '<span class="eyebrow label">' + tr('type') + '</span><div class="types">' +
+      '<span class="eyebrow label">' + tr('type') + '</span><div class="types three">' +
       '<button class="gchip' + (exCtx.type === 'weight' ? ' on' : '') + '" data-action="pick-type" data-value="weight">' + icon('weight', 14, 2) + tr('typeWeight') + '</button>' +
       '<button class="gchip' + (exCtx.type === 'bodyweight' ? ' on' : '') + '" data-action="pick-type" data-value="bodyweight">' + icon('user', 14, 2) + tr('typeBodyweight') + '</button>' +
+      '<button class="gchip' + (exCtx.type === 'cardio' ? ' on' : '') + '" data-action="pick-type" data-value="cardio">' + icon('timer', 14, 2) + tr('typeCardio') + '</button>' +
       '</div>' +
       '<span class="eyebrow label">' + tr('category') + '</span><div class="groups" id="group-chips">' + groupChips(exCtx.group) + '</div>' +
       '<div id="new-group" class="inline-add" hidden><input id="group-name" class="text-input sm" type="text" placeholder="' + tr('groupPlaceholder') + '" maxlength="24" autocomplete="off">' +
       '<button class="btn-primary sm" data-action="save-group">' + tr('add') + '</button></div>' +
       (sugs.length ? '<span class="eyebrow label">' + tr('popular') + '</span><div class="sugs">' + sugs.map(function (s) {
         return '<button class="sug" data-action="suggest" data-name="' + esc(s[0]) + '" data-group="' + s[1] + '" data-type="' + s[2] + '">' +
-          esc(s[0]) + (s[2] === 'bodyweight' ? '<small>' + tr('bodyweightLower') + '</small>' : '') + '</button>';
+          esc(s[0]) + (s[2] === 'bodyweight' ? '<small>' + tr('bodyweightLower') + '</small>' : (s[2] === 'cardio' ? '<small>' + tr('typeCardioLower') + '</small>' : '')) + '</button>';
       }).join('') + '</div>' : '') +
       '<button class="btn-primary sheet-cta" id="add-save" data-action="add-save"' + (ex ? '' : ' disabled') + '>' +
       icon(ex ? 'check' : 'plus', 16, 2.8) + tr(ex ? 'saveChanges' : 'addExercise') + '</button>');
@@ -2478,6 +2733,8 @@
     if (dupe) { toast(tr('exerciseExists')); return; }
     if (editId) {
       var ex = findExercise(editId);
+      // Time-and-distance entries and set entries hold different fields, so logged exercises keep their side.
+      if ((ex.type === 'cardio') !== (exCtx.type === 'cardio') && entriesFor(editId).length) { toast(tr('typeChangeBlocked')); return; }
       ex.name = name;
       ex.group = exCtx.group;
       ex.type = exCtx.type;
@@ -2741,6 +2998,7 @@
       case 'save-rtype': saveRecoveryType(); break;
       case 'save-recovery': saveRecovery(); break;
       case 'm-set': setMinutes(Number(t.getAttribute('data-value'))); break;
+      case 't-step': stepMinutes(Number(t.getAttribute('data-step'))); break;
       case 'paywall': openPaywall(); break;
       case 'buy-pro': buyPro(); break;
       case 'restore-pro': restorePro(); break;
@@ -3011,7 +3269,8 @@
   });
 
   document.addEventListener('input', function (ev) {
-    if (ev.target.id === 'w-input') updateLog();
+    var tid = ev.target.id;
+    if (tid === 'w-input' || tid === 't-min' || tid === 't-sec' || tid === 'k-input') updateLog();
     else if (ev.target.id === 'ex-name') updateAdd();
   });
 

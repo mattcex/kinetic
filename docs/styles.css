@@ -1146,3 +1146,12 @@ textarea.code {
 .day-ex .hrow { padding-left: 14px; }
 .day-ex-head + .hrow { border-top: 1px solid rgba(255, 255, 255, 0.06); }
 .day-add { margin-top: 18px; }
+
+/* ---------- Time and distance ---------- */
+
+.time-card { gap: 4px; }
+.time-card .weight-field input { font-size: 54px; }
+.time-sep { flex: none; padding-bottom: 22px; font-size: 48px; font-weight: 300; color: var(--t3); }
+.km-input { width: 96px; text-align: right; }
+.row-card .lbl small { font-size: 12px; }
+.types.three .gchip { padding: 12px 4px; font-size: 13px; text-align: center; }
